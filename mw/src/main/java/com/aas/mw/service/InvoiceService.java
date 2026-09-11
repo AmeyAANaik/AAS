@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
@@ -526,8 +527,9 @@ public class InvoiceService {
 
     public byte[] downloadPdf(String invoiceId) {
         Map<String, Object> invoiceDoc = unwrap(erpNextClient.getResource(DOCTYPE, invoiceId));
-        backfillCategoryDueSnapshot(invoiceId, invoiceDoc);
         correctPostingDateFromSourceOrder(invoiceId, invoiceDoc);
+        invoiceDoc = unwrap(erpNextClient.getResource(DOCTYPE, invoiceId));
+        backfillCategoryDueSnapshot(invoiceId, invoiceDoc);
         String printFormat = resolveInvoicePrintFormat(invoiceId);
         String privilegedSession = operationalReadSession();
         byte[] pdf = printFormat.isBlank()
@@ -543,32 +545,99 @@ public class InvoiceService {
         return pdf;
     }
 
-    private void backfillCategoryDueSnapshot(String invoiceId, Map<String, Object> invoiceDoc) {
+    private boolean backfillCategoryDueSnapshot(String invoiceId, Map<String, Object> invoiceDoc) {
         if (invoiceDoc == null || invoiceDoc.isEmpty()) {
-            return;
+            return false;
         }
         String customer = asText(invoiceDoc.get("customer"));
         String categoryId = asText(invoiceDoc.get("aas_category"));
         if (customer.isBlank() || categoryId.isBlank()) {
-            return;
+            return false;
         }
         double storedPreviousDue = asDouble(invoiceDoc.get("aas_previous_due"));
         double storedCurrentPending = asDouble(invoiceDoc.get("aas_current_pending"));
         try {
-            Map<String, Object> due = paymentDueService.dueByCategory("Customer", customer, categoryId);
-            double dueAmount = asDouble(due.get("dueAmount"));
-            double currentInvoiceContribution = currentInvoiceDueBase(invoiceDoc);
-            double previousDue = Math.max(0.0, round(dueAmount - currentInvoiceContribution));
-            double currentPending = round(dueAmount);
+            Optional<DueSnapshot> snapshot = categoryLedgerDueSnapshot(invoiceId, customer, categoryId);
+            if (snapshot.isEmpty()) {
+                return false;
+            }
+            double previousDue = snapshot.get().previousDue();
+            double currentPending = snapshot.get().currentPending();
             if (closeEnough(storedPreviousDue, previousDue) && closeEnough(storedCurrentPending, currentPending)) {
-                return;
+                return false;
             }
             erpNextClient.updateResource(DOCTYPE, invoiceId, Map.of(
                     "aas_previous_due", previousDue,
                     "aas_current_pending", currentPending));
+            return true;
         } catch (Exception ignore) {
             // Best-effort backfill for older invoices; never block PDF generation.
+            return false;
         }
+    }
+
+    private Optional<DueSnapshot> categoryLedgerDueSnapshot(String invoiceId, String customer, String categoryId) {
+        Map<String, Object> ledger = branchOpsService.getBranchLedgerByCategory(customer, categoryId, null, null);
+        Object rawEntries = ledger.get("entries");
+        if (!(rawEntries instanceof List<?> entries)) {
+            return Optional.empty();
+        }
+        for (Object rawEntry : entries) {
+            if (!(rawEntry instanceof Map<?, ?> rawMap)) {
+                continue;
+            }
+            Map<String, Object> entry = normalizeMap(rawMap);
+            if (!invoiceId.equals(asText(entry.get("voucherNo")))) {
+                continue;
+            }
+            double runningBalance = round(asDouble(entry.get("runningBalance")));
+            double netChange = round(asDouble(entry.get("netChange")));
+            double previousDue = Math.max(0.0, round(runningBalance - netChange));
+            return Optional.of(new DueSnapshot(previousDue, runningBalance));
+        }
+        return Optional.empty();
+    }
+
+    public Map<String, Object> repairCustomerCategoryDueSnapshots() {
+        List<Map<String, Object>> invoices = listInvoices("Customer", null, null, null);
+        int scanned = 0;
+        int eligible = 0;
+        int updated = 0;
+        int skipped = 0;
+        int failed = 0;
+        for (Map<String, Object> invoice : invoices) {
+            scanned++;
+            String invoiceId = asText(invoice.get("name"));
+            String customer = asText(invoice.get("customer"));
+            String categoryId = asText(invoice.get("aas_category"));
+            if (invoiceId.isBlank() || customer.isBlank() || categoryId.isBlank()) {
+                skipped++;
+                continue;
+            }
+            eligible++;
+            try {
+                Map<String, Object> invoiceDoc = unwrap(erpNextClient.getResource(DOCTYPE, invoiceId));
+                if (backfillCategoryDueSnapshot(invoiceId, invoiceDoc.isEmpty() ? invoice : invoiceDoc)) {
+                    updated++;
+                }
+            } catch (Exception ex) {
+                failed++;
+            }
+        }
+        return Map.of(
+                "scanned", scanned,
+                "eligible", eligible,
+                "updated", updated,
+                "skipped", skipped,
+                "failed", failed);
+    }
+
+    private Map<String, Object> normalizeMap(Map<?, ?> rawMap) {
+        Map<String, Object> normalized = new HashMap<>();
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            normalized.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return normalized;
     }
 
     private void correctPostingDateFromSourceOrder(String invoiceId, Map<String, Object> invoiceDoc) {
@@ -672,6 +741,8 @@ public class InvoiceService {
                 invoiceDoc.get("rounding_adjustment")));
         return round(invoiceTotal + roundingAdjustment);
     }
+
+    private record DueSnapshot(double previousDue, double currentPending) {}
 
     public Map<String, Object> deleteInvoice(String invoiceId) {
         if (invoiceId == null || invoiceId.isBlank()) {

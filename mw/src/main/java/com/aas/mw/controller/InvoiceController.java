@@ -85,6 +85,11 @@ public class InvoiceController {
         return ResponseEntity.ok(invoiceService.bulkFixPostingDates());
     }
 
+    @PostMapping("/repair-due-snapshots")
+    public ResponseEntity<Map<String, Object>> repairDueSnapshots() {
+        return ResponseEntity.ok(invoiceService.repairCustomerCategoryDueSnapshots());
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, Object>> deleteInvoice(@PathVariable String id) {
         return ResponseEntity.ok(invoiceService.deleteInvoice(id));

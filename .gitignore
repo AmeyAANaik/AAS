@@ -2,5 +2,7 @@
 /.m2/
 /.vscode/
 /ui/.vscode/
-/ui/node_modules/
+/*/node_modules/
 /.env.mw
+/.claude/*
+/.codex/*

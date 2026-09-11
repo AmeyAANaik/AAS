@@ -160,9 +160,9 @@ class InvoiceServiceTest {
     }
 
     @Test
-    void downloadPdfBackfillsMissingCategoryDueSnapshot() {
-        PaymentDueService paymentDueService = mock(PaymentDueService.class);
-        invoiceService = new InvoiceService(erpNextClient, paymentDueService, mock(BranchOpsService.class), "", erpSetupProperties);
+    void downloadPdfBackfillsMissingCategoryDueSnapshotFromLedgerSequence() {
+        BranchOpsService branchOpsService = mock(BranchOpsService.class);
+        invoiceService = new InvoiceService(erpNextClient, mock(PaymentDueService.class), branchOpsService, "", erpSetupProperties);
 
         when(erpNextClient.getResource("Sales Invoice", "ACC-SINV-2026-00020"))
                 .thenReturn(Map.of("data", Map.of(
@@ -176,8 +176,16 @@ class InvoiceServiceTest {
                         "aas_category", "Grocery",
                         "aas_previous_due", 0.0,
                         "aas_current_pending", 0.0)));
-        when(paymentDueService.dueByCategory("Customer", "Sukhkarta Pure Veg Dining Hall, Kothrud", "Grocery"))
-                .thenReturn(Map.of("dueAmount", 375575.251006));
+        when(branchOpsService.getBranchLedgerByCategory("Sukhkarta Pure Veg Dining Hall, Kothrud", "Grocery", null, null))
+                .thenReturn(Map.of("entries", List.of(
+                        Map.of(
+                                "voucherNo", "ACC-SINV-2026-00019",
+                                "netChange", 226784.25,
+                                "runningBalance", 226784.25),
+                        Map.of(
+                                "voucherNo", "ACC-SINV-2026-00020",
+                                "netChange", 148791.0,
+                                "runningBalance", 375575.25))));
         when(erpNextClient.getResource("Company", "Shree Siddhivinayak Suppliers"))
                 .thenReturn(Map.of("data", Map.of(
                         "name", "Shree Siddhivinayak Suppliers",
@@ -198,9 +206,9 @@ class InvoiceServiceTest {
     }
 
     @Test
-    void downloadPdfRepairsStaleCategoryDueSnapshot() {
-        PaymentDueService paymentDueService = mock(PaymentDueService.class);
-        invoiceService = new InvoiceService(erpNextClient, paymentDueService, mock(BranchOpsService.class), "", erpSetupProperties);
+    void downloadPdfRepairsStaleCategoryDueSnapshotFromLedgerSequence() {
+        BranchOpsService branchOpsService = mock(BranchOpsService.class);
+        invoiceService = new InvoiceService(erpNextClient, mock(PaymentDueService.class), branchOpsService, "", erpSetupProperties);
 
         when(erpNextClient.getResource("Sales Invoice", "ACC-SINV-2026-00023"))
                 .thenReturn(Map.of("data", Map.of(
@@ -214,8 +222,16 @@ class InvoiceServiceTest {
                         "aas_category", "Grocery",
                         "aas_previous_due", 670077.45,
                         "aas_current_pending", 818868.0)));
-        when(paymentDueService.dueByCategory("Customer", "Sukhkarta Pure Veg Dining Hall, Kothrud", "Grocery"))
-                .thenReturn(Map.of("dueAmount", 276602.0));
+        when(branchOpsService.getBranchLedgerByCategory("Sukhkarta Pure Veg Dining Hall, Kothrud", "Grocery", null, null))
+                .thenReturn(Map.of("entries", List.of(
+                        Map.of(
+                                "voucherNo", "ACC-SINV-2026-00022",
+                                "netChange", 127811.0,
+                                "runningBalance", 127811.0),
+                        Map.of(
+                                "voucherNo", "ACC-SINV-2026-00023",
+                                "netChange", 148791.0,
+                                "runningBalance", 276602.0))));
         when(erpNextClient.getResource("Company", "Shree Siddhivinayak Suppliers"))
                 .thenReturn(Map.of("data", Map.of(
                         "name", "Shree Siddhivinayak Suppliers",
