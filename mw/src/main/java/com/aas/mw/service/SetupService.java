@@ -20,7 +20,7 @@ public class SetupService {
     private static final String SALES_INVOICE_PRINT_FORMAT_HTML = """
             <style>
               .print-format { font-size: 12px; color: #111827; line-height: 1.45; }
-              .aas-title-row, .aas-meta-table, .aas-party-table, .aas-items, .aas-summary, .aas-category-due-table { width: 100%; border-collapse: collapse; }
+              .aas-title-row, .aas-meta-table, .aas-party-table, .aas-items, .aas-summary { width: 100%; border-collapse: collapse; }
               .aas-title-row { margin-bottom: 16px; }
               .aas-title-row td { vertical-align: top; }
               .aas-brand { width: 58%; }
@@ -55,17 +55,6 @@ public class SetupService {
               .aas-summary .aas-summary-label-cell { font-weight: 600; color: #111827; }
               .aas-summary .aas-summary-value-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
               .aas-summary .aas-summary-grand td { font-weight: 700; background: #eef2ff; font-size: 13px; }
-              .aas-category-due-table { width: 100%; margin: 0 0 24px 0; table-layout: fixed; page-break-inside: avoid; }
-              .aas-category-due-table th, .aas-category-due-table td { border: 1px solid #111827; padding: 8px 10px; line-height: 1.35; vertical-align: middle; box-sizing: border-box; }
-              .aas-category-due-table th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 700; text-align: left; background: #f3f4f6; color: #4b5563; overflow-wrap: break-word; }
-              .aas-category-due-table td { color: #111827; font-size: 11px; overflow: hidden; }
-              .aas-category-due-category { width: 30%; }
-              .aas-category-due-previous { width: 24%; }
-              .aas-category-due-current { width: 26%; }
-              .aas-category-due-status { width: 20%; }
-              .aas-category-due-table .aas-category-due-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-              .aas-category-due-table .aas-category-due-pending { font-weight: 700; background: #eef2ff; }
-              .aas-category-due-table .aas-category-due-status-cell { text-align: center; white-space: nowrap; }
               .aas-footer-grid { width: 100%; margin-top: 20px; border-collapse: separate; border-spacing: 0; border-top: 1px solid #111827; padding-top: 14px; }
               .aas-footer-grid td { vertical-align: top; }
               .aas-footer-left { width: 62%; padding-right: 18px; }
@@ -116,10 +105,6 @@ public class SetupService {
             {% set invoice_total = frappe.utils.flt(doc.grand_total if doc.grand_total else 0, 2) %}
             {% set grand_total = frappe.utils.flt(doc.rounded_total if doc.rounded_total else (invoice_total + rounding_adjustment), 0) %}
             {% set category_doc = frappe.get_doc("Item Group", doc.aas_category) if doc.aas_category else None %}
-            {% set previous_due = frappe.utils.flt(doc.aas_previous_due if doc.aas_previous_due else 0, 2) %}
-            {% set current_pending = frappe.utils.flt(doc.aas_current_pending if doc.aas_current_pending else 0, 2) %}
-            {% set category_pending = frappe.utils.flt(current_pending if doc.aas_current_pending else (previous_due + grand_total), 2) %}
-            {% set balance_status = "Pending" if category_pending > 0 else "Cleared" %}
             {% set bank_lines = [] %}
             {% if company_doc and company_doc.aas_bank_beneficiary_name %}{% set _ = bank_lines.append("A/C Name: " ~ company_doc.aas_bank_beneficiary_name) %}{% endif %}
             {% if company_doc and company_doc.aas_bank_name %}{% set _ = bank_lines.append("Bank: " ~ company_doc.aas_bank_name) %}{% endif %}
@@ -277,32 +262,6 @@ public class SetupService {
               </tr>
               </tbody>
             </table>
-            {% if doc.aas_category %}
-            <table class="aas-category-due-table">
-              <colgroup>
-                <col class="aas-category-due-category" />
-                <col class="aas-category-due-previous" />
-                <col class="aas-category-due-current" />
-                <col class="aas-category-due-status" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>Category</th>
-                  <th>Previous<br />Due</th>
-                  <th>Pending After<br />Current Invoice</th>
-                  <th>Balance<br />Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>{{ (category_doc.item_group_name or category_doc.name) if category_doc else (doc.aas_category or "-") }}</td>
-                  <td class="aas-category-due-amount">{{ frappe.utils.fmt_money(previous_due, currency=doc.currency) }}</td>
-                  <td class="aas-category-due-amount aas-category-due-pending">{{ frappe.utils.fmt_money(category_pending, currency=doc.currency) }}</td>
-                  <td class="aas-category-due-status-cell">{{ balance_status }}</td>
-                </tr>
-              </tbody>
-            </table>
-            {% endif %}
             <table class="aas-footer-grid">
               <tr>
                 <td class="aas-footer-left">
